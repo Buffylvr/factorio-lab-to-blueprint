@@ -1,7 +1,31 @@
 from Cython.Build import cythonize
 from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
+
+# GCC/Clang spellings of the flags each extension needs.  MSVC ignores them
+# (warning D9002), which silently drops C++17 and breaks `std::clamp`.
+_MSVC_EQUIVALENTS = {
+    "-std=c++17": "/std:c++17",
+    # MSVC's default /fp:precise does not contract `a * b + c` into an FMA
+    # (contraction needs an explicit /fp:contract), so no flag is required.
+    "-ffp-contract=off": None,
+}
+
+
+class _PortableBuildExt(build_ext):
+    def build_extensions(self) -> None:
+        if self.compiler.compiler_type == "msvc":
+            for ext in self.extensions:
+                ext.extra_compile_args = [
+                    flag
+                    for arg in ext.extra_compile_args
+                    if (flag := _MSVC_EQUIVALENTS.get(arg, arg)) is not None
+                ]
+        super().build_extensions()
+
 
 setup(
+    cmdclass={"build_ext": _PortableBuildExt},
     ext_modules=cythonize(
         [
             Extension(
@@ -32,5 +56,5 @@ setup(
         ],
         build_dir="build/cython",
         compiler_directives={"language_level": "3"},
-    )
+    ),
 )

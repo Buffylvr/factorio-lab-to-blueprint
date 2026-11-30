@@ -252,3 +252,20 @@ def test_unknown_physical_machine_footprint_is_refused(data: Dataset) -> None:
     )
     with pytest.raises(KeyError, match="unknown-physical-smelter"):
         _ = column.footprint_area
+
+
+def test_recipe_override_beats_rank(data: Dataset) -> None:
+    """The URL's per-recipe machine (``r=`` field 1) wins over the global rank."""
+    recipe = data.recipe("super-magnetic-ring")
+    assert (
+        select_machine(data, recipe, EXAMPLE_RANK, override="assembling-machine-3")
+        == "assembling-machine-3"
+    )
+
+
+def test_recipe_override_that_cannot_craft_falls_back_to_rank(data: Dataset) -> None:
+    recipe = data.recipe("super-magnetic-ring")
+    assert (
+        select_machine(data, recipe, EXAMPLE_RANK, override="arc-smelter")
+        == "assembling-machine-2"
+    )

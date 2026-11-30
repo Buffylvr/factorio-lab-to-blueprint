@@ -155,6 +155,12 @@ class _ObjectiveCoefficients:
     items: tuple[str, ...]
 
 
+def _recipe_machine(request: LabRequest, recipe_id: str) -> str | None:
+    """The URL's per-recipe machine setting (``r=`` field 1), if any."""
+    setting = request.recipes.get(recipe_id)
+    return setting.machine_id if setting is not None else None
+
+
 def _cost(value: Fraction | None, default: int) -> Fraction:
     return Fraction(default) if value is None else value
 
@@ -292,7 +298,9 @@ def target_rates(data: Dataset, request: LabRequest) -> dict[str, Fraction]:
             item_id = objective.target_id
         elif objective.unit is ObjectiveUnit.Machines:
             recipe = data.recipe(objective.target_id)
-            machine_id = select_machine(data, recipe, request.machine_rank_ids)
+            machine_id = select_machine(
+                data, recipe, request.machine_rank_ids, _recipe_machine(request, recipe.id)
+            )
             adjusted = adjust(data, recipe, machine_id)
             item_id = next(iter(recipe.outputs))
             rate = objective.value * adjusted.output_rate(item_id)
@@ -683,7 +691,9 @@ def _columns(
     recipes = {recipe.id: recipe for options in producers.values() for recipe in options}
     columns: list[AdjustedRecipe] = []
     for recipe in recipes.values():
-        machine_id = select_machine(data, recipe, request.machine_rank_ids)
+        machine_id = select_machine(
+            data, recipe, request.machine_rank_ids, _recipe_machine(request, recipe.id)
+        )
         if recipe.is_mining:
             adjusted = adjust(data, recipe, machine_id, ProliferatorMode.NONE, tier)
             columns.append(

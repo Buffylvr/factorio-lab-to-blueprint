@@ -86,9 +86,17 @@ def select_machine(
     rank: tuple[str, ...] | list[str] | None,
     override: str | None = None,
 ) -> str:
-    """FactorioLab's ``bestMatch``: first ranked producer, else ``producers[0]``."""
-    if override and override in recipe.producers:
-        return override
+    """FactorioLab's ``bestMatch``: first ranked producer, else ``producers[0]``.
+
+    ``override`` is the recipe's own machine setting (the URL's ``r=`` field),
+    which FactorioLab honours ahead of the global rank.  A flow-pinned dataset
+    is canonicalized (``df-*`` aliases renamed), so the override is matched in
+    either spelling.
+    """
+    if override:
+        for candidate in (override, catalog.canonical_item_id(override)):
+            if candidate in recipe.producers:
+                return candidate
     for machine_id in rank or ():
         if machine_id in recipe.producers:
             return machine_id

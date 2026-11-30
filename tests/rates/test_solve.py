@@ -1585,3 +1585,18 @@ def test_up_to_changes_machine_ids_without_changing_counts_or_flows(data: Datase
         if group.recipe_id in moved:
             assert group.machine_item_id == moved[group.recipe_id][1]
             assert group.adjusted.machine_item_id == group.machine_item_id
+
+
+def test_per_recipe_machine_overrides_reach_the_solve(data: Dataset) -> None:
+    """``r=<recipe>*<machine>`` must pick the building, not the global rank.
+
+    Regression: ``select_machine`` accepted an override that no caller passed,
+    so a URL choosing Assembler Mk.III for one recipe was built with the rank's
+    (or ``producers[0]``'s) machine instead.
+    """
+    url = EXAMPLE_URL.replace("&v=11", "&r=super-magnetic-ring*assembling-machine-3&v=11")
+    solution = solve(data, parse_url(url))
+    machines = {g.recipe_id: g.machine_item_id for g in solution.groups}
+    assert machines["super-magnetic-ring"] == "assembling-machine-3"
+    # Recipes without their own setting still follow the rank.
+    assert machines["magnet"] == GOLDEN_MACHINES["magnet"]

@@ -53,10 +53,17 @@ __all__ = [
 #: The only dataset this tool builds blueprints for.
 DSP_MOD_ID = "dsp"
 
-#: The only URL encoding version we read.  Porting the V0-V10 migration chain
-#: (~1000 lines) would buy very little: FactorioLab rewrites the URL to V11 on
-#: every navigation, so old links are re-shared as V11 almost immediately.
-SUPPORTED_ZIP_VERSION = "11"
+#: The URL encoding version FactorioLab currently writes.  Porting the V0-V10
+#: migration chain (~1000 lines) would buy very little: FactorioLab rewrites
+#: the URL to the current version on every navigation, so old links are
+#: re-shared in the current version almost immediately.
+SUPPORTED_ZIP_VERSION = "12"
+
+#: Every URL encoding version we read.  ``Migration.migrateV11`` (V11 -> V12)
+#: changes only two settings: the distinct belt/pipe (``ibe``/``ipi``) and
+#: cargo/fluid wagon (``icw``/``ifw``) settings become ``ibe`` and ``icw`` rank
+#: arrays.  Every other parameter is read identically.
+SUPPORTED_ZIP_VERSIONS = ("11", "12")
 
 #: Repeatable params.  ``Migration.migrate`` coerces a lone string into a list.
 _ARRAY_KEYS = ("o", "i", "r", "m", "e", "b")
@@ -409,6 +416,40 @@ def _parse_machines(
     return out
 
 
+def _transport_settings(
+    params: Mapping[str, P.ParamValue], version: str, mh: ModHash | None
+) -> dict[str, str | None]:
+    """Belt, pipe and wagon preferences for V11 (distinct) or V12 (ranked).
+
+    V12 ranks belts and pipes together in ``ibe``, and cargo and fluid wagons
+    together in ``icw``.  The top-ranked entry is the preferred belt or cargo
+    wagon.  A V12 rank does not say which later entry (if any) is a pipe or
+    fluid wagon; DSP has neither, so those stay unset.
+    """
+    belts = mh.belts if mh else None
+    wagons = mh.wagons if mh else None
+    if version == "11":
+        return {
+            "belt_id": P.parse_string(_scalar(params, "ibe"), belts),
+            "pipe_id": P.parse_string(_scalar(params, "ipi"), belts),
+            "cargo_wagon_id": P.parse_string(_scalar(params, "icw"), wagons),
+            "fluid_wagon_id": P.parse_string(_scalar(params, "ifw"), wagons),
+        }
+
+    def top_ranked(key: str, hash_list: list[str | None] | None) -> str | None:
+        rank = _scalar(params, key)
+        if not rank or rank == P.ZEMPTY:
+            return None
+        return P.parse_string(rank.split(P.ZARRAYSEP)[0], hash_list)
+
+    return {
+        "belt_id": top_ranked("ibe", belts),
+        "pipe_id": None,
+        "cargo_wagon_id": top_ranked("icw", wagons),
+        "fluid_wagon_id": None,
+    }
+
+
 def _get(fields: list[str], index: int) -> str | None:
     """Field *index*, or ``None`` if it was stripped as a trailing empty."""
     return fields[index] if index < len(fields) else None
@@ -461,12 +502,12 @@ def parse_url(url: str, *, mod_hash: ModHash | None = None) -> LabRequest:
         params = dict(raw)
 
     version = _scalar(params, "v") or "0"
-    if version != SUPPORTED_ZIP_VERSION:
+    if version not in SUPPORTED_ZIP_VERSIONS:
         raise UnsupportedZipVersionError(
-            f"URL uses encoding version {version!r}; only version "
-            f"{SUPPORTED_ZIP_VERSION!r} is supported. Open the link in "
-            f"FactorioLab and copy the refreshed URL, which will be v"
-            f"{SUPPORTED_ZIP_VERSION}."
+            f"URL uses encoding version {version!r}; only versions "
+            f"{', '.join(repr(v) for v in SUPPORTED_ZIP_VERSIONS)} are supported. "
+            f"Open the link in FactorioLab and copy the refreshed URL, which "
+            f"will be v{SUPPORTED_ZIP_VERSION}."
         )
 
     if is_bare:
@@ -528,10 +569,7 @@ def parse_url(url: str, *, mod_hash: ModHash | None = None) -> LabRequest:
         ),
         excluded_item_ids=sub("iex", tables.items if tables else None),
         checked_item_ids=sub("ich", tables.items if tables else None),
-        belt_id=P.parse_string(_scalar(params, "ibe"), id_hash.belts if id_hash else None),
-        pipe_id=P.parse_string(_scalar(params, "ipi"), id_hash.belts if id_hash else None),
-        cargo_wagon_id=P.parse_string(_scalar(params, "icw"), id_hash.wagons if id_hash else None),
-        fluid_wagon_id=P.parse_string(_scalar(params, "ifw"), id_hash.wagons if id_hash else None),
+        **_transport_settings(params, version, id_hash),
         flow_rate=rat("ifr"),
         stack=rat("ist"),
         excluded_recipe_ids=sub("rex", tables.recipes if tables else None),

@@ -13,12 +13,18 @@ from libcpp.vector cimport vector
 cdef extern from *:
     r"""
     struct JunctionPoint { long long x, y, z; };
+    // |p - q| <= 3 without signed overflow and without __int128 (absent on
+    // MSVC): larger minus smaller is exact in unsigned 64-bit arithmetic.
+    static inline bool junction_axis_near(long long p, long long q) noexcept {
+        unsigned long long span = p >= q
+            ? (unsigned long long)p - (unsigned long long)q
+            : (unsigned long long)q - (unsigned long long)p;
+        return span <= 3ULL;
+    }
     static inline bool junction_near(const JunctionPoint& a, const JunctionPoint& b) noexcept {
         if (a.x == b.x && a.y == b.y && a.z == b.z) return false;
-        __int128 dx = (__int128)a.x - b.x;
-        __int128 dy = (__int128)a.y - b.y;
-        __int128 dz = (__int128)a.z - b.z;
-        return -3 <= dx && dx <= 3 && -3 <= dy && dy <= 3 && -3 <= dz && dz <= 3;
+        return junction_axis_near(a.x, b.x) && junction_axis_near(a.y, b.y)
+            && junction_axis_near(a.z, b.z);
     }
     """
     cdef cppclass JunctionPoint:

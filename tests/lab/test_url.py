@@ -379,9 +379,48 @@ class TestErrors:
         assert "'0'" in str(exc.value)
 
     def test_future_version_rejected(self) -> None:
-        url = "https://factoriolab.github.io/dsp/list?o=iron-ingot*1&v=12"
+        url = "https://factoriolab.github.io/dsp/list?o=iron-ingot*1&v=13"
         with pytest.raises(UnsupportedZipVersionError):
             parse_url(url)
+
+
+class TestV12:
+    """`Migration.migrateV11` only folds belt/pipe and cargo/fluid wagon into ranks."""
+
+    def test_bare_v12_reads_like_v11(self) -> None:
+        query = "o=iron-ingot*5&mmr=arc-smelter~assembling-machine-2"
+        v11 = parse_url(f"https://factoriolab.github.io/dsp/list?{query}&v=11")
+        v12 = parse_url(f"https://factoriolab.github.io/dsp/list?{query}&v=12")
+        assert v12.zip_version == "12"
+        assert v12.objectives == v11.objectives
+        assert v12.machine_rank_ids == v11.machine_rank_ids
+
+    def test_bare_belt_rank_top_entry_is_the_belt(self) -> None:
+        req = parse_url(
+            "https://factoriolab.github.io/dsp/list"
+            "?o=iron-ingot*1&ibe=conveyor-belt-3~conveyor-belt-1&v=12"
+        )
+        assert req.belt_id == "conveyor-belt-3"
+        assert req.pipe_id is None
+
+    def test_v11_ipi_is_not_read_as_a_v12_rank(self) -> None:
+        req = parse_url(
+            "https://factoriolab.github.io/dsp/list"
+            "?o=iron-ingot*1&ibe=conveyor-belt-2&ipi=conveyor-belt-1&v=11"
+        )
+        assert req.belt_id == "conveyor-belt-2"
+        assert req.pipe_id == "conveyor-belt-1"
+
+    def test_zipped_belt_rank_uses_hash(self) -> None:
+        # Hash index 2 ("C") is conveyor-belt-3; index 0 ("A") is conveyor-belt-1.
+        payload = P.deflate("o=B.*1000&ibe=C~A&v=12")
+        req = parse_url(f"https://factoriolab.github.io/dsp/list?z={payload}&v=12")
+        assert req.belt_id == "conveyor-belt-3"
+        assert req.objectives[0].value == Fraction(1000)
+
+    def test_empty_belt_rank(self) -> None:
+        req = parse_url("https://factoriolab.github.io/dsp/list?o=iron-ingot*1&v=12")
+        assert req.belt_id is None
 
     def test_non_dsp_dataset_rejected(self) -> None:
         url = "https://factoriolab.github.io/factorio/list?o=iron-plate*1&v=11"
